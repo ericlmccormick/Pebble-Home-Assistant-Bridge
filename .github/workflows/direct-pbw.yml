@@ -2,7 +2,7 @@ name: Build and publish direct PBW
 on:
   workflow_dispatch:
   push:
-    branches: [continuous-native-conversation, fix/always-refresh-visible-status, 'release/control-center-v2.0.0']
+    branches: [continuous-native-conversation, fix/always-refresh-visible-status, 'release/control-center-v2.0.0', 'codex/colorful-control-center-icons']
     paths:
       - 'package.json'
       - 'src/**'
@@ -58,7 +58,22 @@ jobs:
           pebble sdk install 4.44
           pebble sdk activate 4.44
       - name: Build Pebble app
-        run: pebble build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_NAME" == "codex/colorful-control-center-icons" ]]; then
+            cp package.json "$RUNNER_TEMP/production-package.json"
+            trap 'cp "$RUNNER_TEMP/production-package.json" package.json' EXIT
+            node <<'JS'
+          const fs = require('node:fs');
+          const manifest = require('./package.json');
+          manifest.pebble.uuid = '4891b943-0458-47da-a124-ca74147622d5';
+          manifest.pebble.displayName = 'HA Control Center Test';
+          fs.writeFileSync('package.json', JSON.stringify(manifest, null, 2));
+          JS
+            npm install --no-audit --no-fund
+          fi
+          pebble build
       - name: Prepare installable PBW
         shell: bash
         run: |
@@ -71,6 +86,37 @@ jobs:
           fi
           mkdir -p direct-download
           cp "${files[0]}" direct-download/home-assistant-control-center.pbw
+      - name: Verify and publish icon preview
+        if: github.ref == 'refs/heads/codex/colorful-control-center-icons'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          asset=direct-download/home-assistant-control-center.pbw
+          python3 - "$asset" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          manifest = json.loads(Path("package.json").read_text())
+          with ZipFile(sys.argv[1]) as pbw:
+              info = json.loads(pbw.read("appinfo.json"))
+              assert info["uuid"] == "4891b943-0458-47da-a124-ca74147622d5", info
+              assert info["shortName"] == "HA Control Center Test", info
+              assert info["versionLabel"] == manifest["version"], info
+              platforms = manifest["pebble"]["targetPlatforms"]
+              assert set(info["targetPlatforms"]) == set(platforms), info
+              for platform in platforms:
+                  assert pbw.getinfo(f"{platform}/pebble-app.bin").file_size > 0
+              print(f"Verified {info['shortName']} {info['versionLabel']} for {', '.join(platforms)}")
+          PY
+          tag="preview-color-icons-${GITHUB_SHA}"
+          gh release create "$tag" "$asset" --target "$GITHUB_SHA" \
+            --title "Control Center icon colors preview" --prerelease \
+            --notes "Pebble test build from commit $GITHUB_SHA."
       - uses: actions/upload-artifact@v4
         with:
           name: home-assistant-control-center-build
