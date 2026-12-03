@@ -28,6 +28,9 @@ const textPairs = {
   coloredBadgeOrange:['#000000','#ff5500'],
   coloredBadgeCerulean:['#000000','#00aaff'],
   coloredBadgeGray:['#000000','#aaaaaa'],
+  coloredBadgeGreen:['#000000','#55ff55'],
+  coloredBadgeMagenta:['#000000','#ff00ff'],
+  coloredBadgeLavender:['#000000','#ff55ff'],
   selectedBadge:['#000000','#ffffff']
 };
 Object.entries(textPairs).forEach(([key,pair])=>{
@@ -41,7 +44,11 @@ assert(controls.includes('PBL_IF_COLOR_ELSE(GColorWhite,s_night_theme?GColorBlac
 assert(controls.includes('static GColor cell_fg(bool active)'));
 assert(controls.includes('static GColor cell_sub(bool active)'));
 assert(controls.includes('(unknown||dimmed)?ui_muted():badge_ink(false)'),
-  'Offline icons are gray; ON icons retain their category colors');
+  'Inactive and unknown device glyphs stay legible in both themes');
+assert.match(controls, /bool unknown=state \? \([^;]+\) : PBL_IF_COLOR_ELSE\(false,true\);/,
+  'Stateless home shortcuts use filled badges on color watches');
+assert.match(controls, /GColor outline=PBL_IF_COLOR_ELSE\(unknown\?ui_muted\(\):category,/,
+  'Inactive devices keep a colored outline while unknown devices stay gray');
 assert(!controls.includes('active?GColorBlack:GColorWhite'),
   'Hard-coded menu text overrides theme contrast');
 assert(!controls.includes('active?GColorBlack:PBL_IF_COLOR_ELSE(GColorLightGray,GColorWhite)'),

@@ -142,15 +142,17 @@ static GColor kind_color(uint8_t kind){
 #ifdef PBL_COLOR
   switch(kind){
     case 1:return GColorChromeYellow; // lights
+    case 2:return GColorScreaminGreen; // switches
     case 3:return GColorVividCerulean; // fans
     case 4:case 14:return GColorOrange; // covers and garage doors
     case 13:return GColorVividCerulean; // locks
-    case 5:case 11:return GColorChromeYellow; // bright for dark ink
-    case 6:return GColorCyan; // bright for dark ink
-    case 7:return GColorOrange; // bright for dark ink
+    case 5:case 11:return GColorMagenta; // scenes
+    case 6:return GColorCyan; // scripts
+    case 7:return GColorOrange; // automations
     case 8:return GColorVividCerulean; // microphone
     case 9:return GColorChromeYellow; // favorites
-    case 10:return GColorCyan;
+    case 10:return GColorCyan; // all controls
+    case 12:return GColorRichBrilliantLavender; // settings
     default:return GColorLightGray;
   }
 #else
@@ -171,26 +173,23 @@ static GColor badge_ink(bool selected){
   return selected?ui_selected_bg():ui_bg();
 #endif
 }
-static void paint_badge(GContext *ctx,GPoint c,uint8_t kind,bool highlighted,const char *state){
-  // Filled/bright = ON; outlined/muted = OFF. Unknown is muted as well.
-  // Non-toggle items keep their original full-color category badge.
-  // Metadata-only pages arrive before live status. Treat an empty state
-  // as unknown: never imply a device is ON before it has been checked.
-  bool unknown=!state||!state[0]||strcmp(state,"unknown")==0;
+static void paint_badge(GContext *ctx,GPoint c,uint8_t kind,const char *state){
+  // Home menu shortcuts pass NULL because they have no device state.
+  // An empty device state means the live status has not arrived yet.
+  bool unknown=state ? (!state[0]||strcmp(state,"unknown")==0||
+    strcmp(state,"unavailable")==0) : PBL_IF_COLOR_ELSE(false,true);
   bool dimmed=state&&(strcmp(state,"off")==0||
-    strcmp(state,"closed")==0||strcmp(state,"locked")==0||
-    strcmp(state,"unavailable")==0);
-  // Unknown status is NOT an unknown device type. Draw the distinctive
-  // lightbulb, fan blades, switch or scene glyph immediately in its category
-  // color, using an unfilled ring until status is known.
+    strcmp(state,"closed")==0||strcmp(state,"locked")==0);
   GColor category=kind_color(kind);
-  // Gray means OFF/unknown; active devices retain their category hue even
-  // when the row is highlighted. Contrast comes from the badge outline.
+  // Inactive devices retain a category outline on color watches.
+  // A muted glyph keeps the shape readable against either theme.
   GColor ink=(unknown||dimmed)?ui_muted():badge_ink(false);
+  GColor outline=PBL_IF_COLOR_ELSE(unknown?ui_muted():category,
+    (unknown||dimmed)?ui_muted():category);
   graphics_context_set_fill_color(ctx,
     (unknown||dimmed)?ui_bg():badge_fill(kind,false));
   graphics_fill_circle(ctx,c,14);
-  graphics_context_set_stroke_color(ctx,(unknown||dimmed)?ui_muted():category);
+  graphics_context_set_stroke_color(ctx,outline);
   graphics_context_set_stroke_width(ctx,1);
   graphics_draw_circle(ctx,c,14);
   graphics_context_set_stroke_color(ctx,ink);
@@ -361,7 +360,7 @@ static void draw_cell(GContext *ctx,const Layer *cell,MenuIndex *idx,void *data)
   if(catalog_index<0)return;
   ControlRow *r=&s_rows[catalog_index];
   int x=PBL_IF_ROUND_ELSE(22,8);
-  paint_badge(ctx,GPoint(x+13,b.size.h/2),r->kind,active,r->state);
+  paint_badge(ctx,GPoint(x+13,b.size.h/2),r->kind,r->state);
   // Name high, state below: reserve separate lines at both font sizes.
   // Keep the canonical state in r->state for icon fill and secure controls.
   int left=device_status_left();
@@ -992,7 +991,7 @@ static const char *home_subs[]={"Dictation and conversation","Your pinned contro
 static void home_draw(GContext *ctx,const Layer *cell,MenuIndex *idx,void *data){
   GRect b=layer_get_bounds(cell);
   bool active=menu_cell_layer_is_highlighted(cell);
-  paint_badge(ctx,GPoint(PBL_IF_ROUND_ELSE(32,20),b.size.h/2),(uint8_t)(idx->row+8),active,NULL);
+  paint_badge(ctx,GPoint(PBL_IF_ROUND_ELSE(32,20),b.size.h/2),(uint8_t)(idx->row+8),NULL);
   int x=PBL_IF_ROUND_ELSE(50,39);
   graphics_context_set_text_color(ctx,cell_fg(active));
   // Align measured visible glyphs, not the oversized logical word-wrap
