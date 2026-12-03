@@ -2,7 +2,7 @@ name: Store screenshots for supported Pebble watches
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'codex/control-center-2.2.1']
     paths:
       - 'src/**'
       - 'resources/**'
@@ -47,7 +47,20 @@ jobs:
       - name: Build actual watch application
         run: |
           node --check src/pkjs/index.js
+          if [[ "$GITHUB_REF_NAME" == "codex/control-center-2.2.1" ]]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            node --check src/pkjs/ha_audio.js
+            for test in tests/*.test.cjs tests/auto-theme.test.js; do node "$test"; done
+            npm install --no-audit --no-fund
+          fi
           pebble build
+      - name: Upload production PBW
+        if: github.ref == 'refs/heads/codex/control-center-2.2.1' && matrix.platform == 'emery'
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-assistant-control-center-2.2.1
+          path: build/*.pbw
+          if-no-files-found: error
       - name: Launch headless emulator and capture initial app screen
         env:
           PLATFORM: ${{ matrix.platform }}
