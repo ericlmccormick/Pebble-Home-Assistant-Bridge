@@ -1,0 +1,65 @@
+name: Capture Pebble plugin settings
+on:
+  push:
+    branches: [codex/pebble-store-media]
+    paths:
+      - .github/workflows/capture-plugin-settings.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  settings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Render the public settings pages with clean phone profiles
+        run: |
+          set -euo pipefail
+          mkdir -p configs captures
+          curl -fsSL https://raw.githubusercontent.com/ericlmccormick/pebble-weather-plus/main/src/config.html -o configs/weather-plus.html
+          curl -fsSL https://raw.githubusercontent.com/ericlmccormick/Pebble-Universal-AI/main/src/config.html -o configs/universal-ai.html
+          curl -fsSL https://raw.githubusercontent.com/ericlmccormick/Pebble-HA-plug-in/main/src/config.html -o configs/home-assistant-bridge.html
+          curl -fsSL https://raw.githubusercontent.com/ericlmccormick/Pebble-Universal-TTS/main/src/config.html -o configs/universal-tts.html
+          npm install playwright
+          npx playwright install chromium
+          node <<'JS'
+          const { chromium } = require('playwright');
+          const { pathToFileURL } = require('node:url');
+          const { resolve } = require('node:path');
+
+          async function capture() {
+            const browser = await chromium.launch();
+            try {
+              for (const plugin of ['weather-plus', 'universal-ai', 'home-assistant-bridge', 'universal-tts']) {
+                for (const theme of ['light', 'dark']) {
+                  const context = await browser.newContext({
+                    viewport: { width: 390, height: 750 },
+                    deviceScaleFactor: 2,
+                    isMobile: true,
+                    colorScheme: theme,
+                  });
+                  try {
+                    const page = await context.newPage();
+                    await page.goto(pathToFileURL(resolve('configs', plugin + '.html')).href);
+                    await page.locator('h1').waitFor({state: 'visible'});
+                    await page.screenshot({path: 'captures/' + plugin + '-' + theme + '.png'});
+                  } finally {
+                    await context.close();
+                  }
+                }
+              }
+            } finally {
+              await browser.close();
+            }
+          }
+
+          capture().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pebble-plugin-settings
+          path: captures/*.png
+          if-no-files-found: error
