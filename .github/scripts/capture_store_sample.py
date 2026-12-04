@@ -69,7 +69,8 @@ def forecast():
         at = now + dt.timedelta(hours=index)
         rain = max(0, 70 - abs(index % 20 - 11) * 8)
         condition = 500 if rain >= 45 else 801 if rain else 800
-        rows.append(struct.pack("<4s7sHHBBHB", at.strftime("%H%M").encode(),
+        label = str(at.hour % 12 or 12) + ("a" if at.hour < 12 else "p")
+        rows.append(struct.pack("<4s7sHHBBHB", label.encode(),
                                 str(61 + (index + 3) % 11).encode(),
                                 7 + index % 9, 14 + index % 12, rain,
                                 2 if 7 <= at.hour < 19 else 0,
@@ -82,7 +83,10 @@ def forecast():
 
 
 if app == "timeline-wx":
-    forecast()
+    if scene == "alert":
+        send(STATUS_LEVEL=1, STATUS_TEXT="Sample alert: Strong winds this afternoon. Secure loose outdoor items and check your local forecast before travel.")
+    else:
+        forecast()
 elif app in {"next-up-agenda", "7day-ics-calendar"}:
     if scene == "detail":
         detail = {"DETAIL_TEXT": "Location: Studio A\n\nReview the sample calendar and next steps."}
@@ -108,6 +112,10 @@ elif app == "wisp":
 elif app == "control-center":
     if scene == "day":
         send(COMMAND="SETTINGS", THEME_MODE_CODE=0)
+    elif scene == "light":
+        send(COMMAND="CTRL_DETAIL_OPEN", CTRL_INDEX=0)
+        send(COMMAND="CTRL_DETAIL_STATE", CTRL_INDEX=0, CTRL_STATUS="on",
+             CTRL_SUBTITLE="On · 65%", CTRL_LEVEL=65, CTRL_ADJUSTABLE=1)
     else:
         devices = [
             ("Reading Lamp", "Living Room", 1, "on", "On · 65%"),
@@ -123,3 +131,4 @@ elif app == "control-center":
         for index, (_, _, _, status, subtitle) in enumerate(devices):
             send(COMMAND="CTRL_STATE", CTRL_INDEX=index, CTRL_STATUS=status,
                  CTRL_SUBTITLE=subtitle, CTRL_REV=101)
+        send(COMMAND="CTRL_ACTION_DONE", CTRL_STATUS=" ")

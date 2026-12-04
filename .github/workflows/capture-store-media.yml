@@ -63,17 +63,20 @@ jobs:
               press select
               demo devices
               shot 02-devices
-              press down --repeat 2
-              shot 03-device-scroll
+              demo light
+              shot 03-light-brightness
               ;;
             timeline-wx)
               demo forecast
-              sleep 5
+              demo alert
+              press select
+              press select
               shot 01-forecast
               press down --repeat 3
               shot 02-forecast-scroll
-              press select --duration 850
-              shot 03-settings
+              demo alert
+              press select
+              shot 03-alert-details
               ;;
             kineticast)
               demo 0
@@ -95,12 +98,10 @@ jobs:
             wisp)
               demo agent
               shot 01-voice-home
-              press select
-              shot 02-dictation
               demo reply
-              shot 03-assistant-reply
+              shot 02-assistant-reply
               press down
-              shot 04-reply-scroll
+              shot 03-reply-scroll
               ;;
             vitalgauge)
               shot 01-overview
@@ -109,7 +110,12 @@ jobs:
               press select
               shot 03-detail
               press down
-              shot 04-detail-scroll
+              shot 04-guided-breathing
+              mkdir -p "$APP/breathing-frames"
+              for frame in {01..12}; do
+                shot "breathing-frames/$frame"
+                sleep 0.3
+              done
               ;;
           esac
       - name: Package native resolution images
