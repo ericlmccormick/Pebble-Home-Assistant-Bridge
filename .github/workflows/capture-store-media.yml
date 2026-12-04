@@ -1,0 +1,119 @@
+name: Capture published Pebble app media
+on:
+  push:
+    branches: [codex/pebble-store-media]
+    paths:
+      - .github/workflows/capture-store-media.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {app: control-center, asset: 530052d2d2454cae8ca8db79/2.2.1/b2f0b7c6-a7a7-4dd8-8727-2f14df1ea49c.pbw}
+          - {app: timeline-wx, asset: 1149e6999c21493aa99532e7/2.8.0/20c24879-e812-4a87-82d5-174bf682034b.pbw}
+          - {app: kineticcast, asset: 7f9c89453f7548e1ac494236/2.6.0/08fbeaef-0f3c-445c-8175-c0b84b890ba3.pbw}
+          - {app: next-up-agenda, asset: da9ef484253f4ee780a808f6/1.3.0/c1151f0e-f773-47b1-ac0b-86fbe43cdf18.pbw}
+          - {app: wisp, asset: cc4b971bf63c427d8870e526/2.3.0/70dd54c5-13b1-40af-b767-4a4137404979.pbw}
+          - {app: vitalgauge, asset: 11c122085392419b8479ce94/2.6.0/3b92fefa-3250-443f-ba93-10d05773a09e.pbw}
+          - {app: 7day-ics-calendar, asset: 82451ba23ca641ab82821fa6/1.10.0/b3713948-6d64-4917-8e3f-6206c3b6f77a.pbw}
+    env:
+      APP: ${{ matrix.app }}
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: astral-sh/setup-uv@v6
+      - name: Install emulator and image tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libsdl2-2.0-0 libglib2.0-0 libpixman-1-0 zlib1g libsndio7.0 python3-pil
+          uv tool install pebble-tool
+          pebble sdk install 4.44
+          pebble sdk activate 4.44
+      - name: Capture the released Pebble Time 2 UI
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fsSL "https://appstore-api.repebble.com/api/assets/pbw/$ASSET" -o "$RUNNER_TEMP/store.pbw"
+          unzip -tq "$RUNNER_TEMP/store.pbw"
+          mkdir -p "$APP"
+          timeout 150s pebble install --emulator emery --vnc "$RUNNER_TEMP/store.pbw"
+          sleep 5
+          shot() {
+            timeout 30s pebble screenshot --no-open --emulator emery --vnc "$APP/$1.png"
+          }
+          press() {
+            timeout 20s pebble emu-button click "$@"
+            sleep 1
+          }
+          shot 01-launch
+          case "$APP" in
+            control-center)
+              press down --repeat 3
+              shot 02-scenes-highlight
+              press down
+              press select
+              shot 03-settings
+              ;;
+            timeline-wx)
+              press down
+              shot 02-forecast-scroll
+              press select --duration 850
+              shot 03-settings
+              ;;
+            kineticcast)
+              press select
+              shot 02-select
+              press down
+              shot 03-down
+              ;;
+            next-up-agenda)
+              press down
+              shot 02-next
+              press select --duration 850
+              shot 03-settings
+              ;;
+            wisp)
+              press select
+              shot 02-voice
+              press back
+              press select --duration 850
+              shot 03-assistant
+              ;;
+            vitalgauge)
+              press down
+              shot 02-next
+              press select
+              shot 03-detail
+              ;;
+            7day-ics-calendar)
+              press down
+              shot 02-next
+              press select
+              shot 03-detail
+              ;;
+          esac
+      - name: Package native resolution images
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image
+
+          folder = Path(os.environ["APP"])
+          files = sorted(folder.glob("*.png"))
+          assert files, "No captures"
+          for file in files:
+              with Image.open(file) as img:
+                  assert img.size == (200, 228), (file, img.size)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-media-${{ matrix.app }}
+          path: ${{ matrix.app }}
+          if-no-files-found: error
