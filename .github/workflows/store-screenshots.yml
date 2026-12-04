@@ -61,6 +61,15 @@ jobs:
           name: home-assistant-control-center-2.2.1
           path: build/*.pbw
           if-no-files-found: error
+      - name: Build screenshot-only copy with Day selected at startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp src/c/main.c "$RUNNER_TEMP/main.c"
+          trap 'cp "$RUNNER_TEMP/main.c" src/c/main.c' EXIT
+          sed -i 's/^static int s_theme_mode=2;$/static int s_theme_mode=0;/' src/c/main.c
+          grep -Fxq 'static int s_theme_mode=0;' src/c/main.c
+          pebble build
       - name: Launch headless emulator and capture the Day appearance
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -69,9 +78,7 @@ jobs:
           set -euo pipefail
           mkdir -p store-screenshots
           timeout 150s pebble install --emulator "$PLATFORM" --vnc
-          # The running app updates Auto appearance on its next minute tick.
-          timeout 30s pebble emu-set-time 11:59:55 --utc
-          sleep 8
+          sleep 4
           timeout 90s pebble screenshot --no-open --emulator "$PLATFORM" --vnc "store-screenshots/home-assistant-control-center-$PLATFORM-day.png"
       - name: Validate PNG and native screen resolution
         env:
