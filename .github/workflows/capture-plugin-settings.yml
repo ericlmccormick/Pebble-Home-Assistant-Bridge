@@ -44,7 +44,15 @@ jobs:
                   try {
                     const page = await context.newPage();
                     await page.goto(pathToFileURL(resolve('configs', plugin + '.html')).href);
-                    await page.locator('h1').waitFor({state: 'visible'});
+                    await page.getByRole('heading', {
+                      name: {
+                        'weather-plus': 'Weather+',
+                        'universal-ai': 'Universal AI',
+                        'home-assistant-bridge': 'Home Assistant Bridge',
+                        'universal-tts': 'Universal TTS',
+                      }[plugin],
+                      exact: true,
+                    }).waitFor({state: 'visible'});
                     await page.screenshot({path: 'captures/' + plugin + '-' + theme + '.png'});
                   } finally {
                     await context.close();
