@@ -61,7 +61,7 @@ jobs:
           name: home-assistant-control-center-2.2.1
           path: build/*.pbw
           if-no-files-found: error
-      - name: Launch headless emulator and capture initial app screen
+      - name: Launch headless emulator and capture the Day appearance
         env:
           PLATFORM: ${{ matrix.platform }}
         shell: bash
@@ -69,8 +69,10 @@ jobs:
           set -euo pipefail
           mkdir -p store-screenshots
           timeout 150s pebble install --emulator "$PLATFORM" --vnc
-          sleep 4
-          timeout 90s pebble screenshot --no-open --emulator "$PLATFORM" --vnc "store-screenshots/home-assistant-control-center-$PLATFORM.png"
+          # The running app updates Auto appearance on its next minute tick.
+          timeout 30s pebble emu-set-time 11:59:55 --utc
+          sleep 8
+          timeout 90s pebble screenshot --no-open --emulator "$PLATFORM" --vnc "store-screenshots/home-assistant-control-center-$PLATFORM-day.png"
       - name: Validate PNG and native screen resolution
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -80,7 +82,7 @@ jobs:
           python3 - <<'PY'
           import os,struct
           from pathlib import Path
-          p=Path('store-screenshots')/('home-assistant-control-center-'+os.environ['PLATFORM']+'.png')
+          p=Path('store-screenshots')/('home-assistant-control-center-'+os.environ['PLATFORM']+'-day.png')
           data=p.read_bytes()
           assert data[:8]==bytes((137,80,78,71,13,10,26,10))
           assert data[12:16]==b'IHDR'
