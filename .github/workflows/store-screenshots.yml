@@ -66,10 +66,14 @@ jobs:
         run: |
           set -euo pipefail
           cp src/c/main.c "$RUNNER_TEMP/main.c"
-          trap 'cp "$RUNNER_TEMP/main.c" src/c/main.c' EXIT
+          cp src/pkjs/index.js "$RUNNER_TEMP/index.js"
+          trap 'cp "$RUNNER_TEMP/main.c" src/c/main.c; cp "$RUNNER_TEMP/index.js" src/pkjs/index.js' EXIT
           sed -i 's/^static int s_theme_mode=2;$/static int s_theme_mode=0;/' src/c/main.c
+          sed -i "s/HA_THEME_MODE')||'auto';/HA_THEME_MODE')||'day';/" src/pkjs/index.js
           grep -Fxq 'static int s_theme_mode=0;' src/c/main.c
+          grep -Fq "HA_THEME_MODE')||'day';" src/pkjs/index.js
           pebble build
+          cp build/*.pbw "$RUNNER_TEMP/store-screenshot-day.pbw"
       - name: Launch headless emulator and capture the Day appearance
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -77,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p store-screenshots
-          timeout 150s pebble install --emulator "$PLATFORM" --vnc
+          timeout 150s pebble install --emulator "$PLATFORM" --vnc "$RUNNER_TEMP/store-screenshot-day.pbw"
           sleep 4
           timeout 90s pebble screenshot --no-open --emulator "$PLATFORM" --vnc "store-screenshots/home-assistant-control-center-$PLATFORM-day.png"
       - name: Validate PNG and native screen resolution
