@@ -46,7 +46,7 @@ jobs:
             timeout 30s pebble screenshot --no-open --emulator emery --vnc "$APP/$1.png"
           }
           press() {
-            timeout 20s pebble emu-button click "$@"
+            timeout 20s pebble emu-button --emulator emery --vnc click "$@"
             sleep 1
           }
           shot 01-launch
