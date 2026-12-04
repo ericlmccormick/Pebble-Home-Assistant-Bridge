@@ -43,6 +43,33 @@ jobs:
                   });
                   try {
                     const page = await context.newPage();
+                    // Reproduce the fresh-install settings response without real accounts or keys.
+                    await page.addInitScript(({plugin}) => {
+                      const reply = {
+                        'weather-plus': {ok: true, settings: {
+                          providerPriorities: {openmeteo: 1, metno: 2, nws: 3, openweather: 0},
+                        }},
+                        'universal-ai': {ok: true, provider: 'gemini',
+                          provider_name: 'Google Gemini', configured: false},
+                        'home-assistant-bridge': {ok: true, configured: false},
+                        'universal-tts': {ok: true, provider: 'google',
+                          providers: []},
+                      }[plugin];
+                      window.Pebble = {
+                        addEventListener(type, callback) {
+                          if (type === 'ready') {
+                            window.addEventListener('DOMContentLoaded',
+                              () => callback({target: 'plugin'}), {once: true});
+                          }
+                        },
+                        async sendMessage(target, message) {
+                          if (target !== 'plugin' || !['get', 'status'].includes(message.type)) {
+                            throw new Error('This capture only supports initial settings reads.');
+                          }
+                          return reply;
+                        },
+                      };
+                    }, {plugin});
                     await page.goto(pathToFileURL(resolve('configs', plugin + '.html')).href);
                     await page.getByRole('heading', {
                       name: {
@@ -53,6 +80,8 @@ jobs:
                       }[plugin],
                       exact: true,
                     }).waitFor({state: 'visible'});
+                    await page.locator('#status').filter({hasNotText: /^Loading/})
+                      .waitFor({state: 'visible'});
                     await page.screenshot({path: 'captures/' + plugin + '-' + theme + '.png'});
                   } finally {
                     await context.close();
