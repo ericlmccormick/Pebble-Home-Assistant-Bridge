@@ -5,6 +5,7 @@
 #include <pebble.h>
 #include "solar_theme.h"
 #include "ha_audio.h"
+void controls_set_focus(bool focused);
 void controls_open(void);
 void controls_home_open(void);
 void controls_apply_settings(bool large,bool dark);
@@ -109,13 +110,43 @@ static void conversation_schedule_resume(void);
 // SECTION 5: SPLASH GRAPHICS & PROCESSING DRAW VECTORS
 // =========================================================================
 
-static void pinwheel_timer_callback(void *data) {
-  s_pinwheel_timer = NULL;                      
-  s_pinwheel_angle = (s_pinwheel_angle + 30) % 360; 
-  layer_mark_dirty(s_pinwheel_layer);           
-  if (s_current_state == UI_STATE_THINKING) {    
-    s_pinwheel_timer = app_timer_register(100, pinwheel_timer_callback, NULL); 
+static bool s_app_focused = true;
+static bool s_main_visible;
+
+static void pinwheel_timer_callback(void *data);
+
+// A dictation dialog, notification or another window can cover the reply UI.
+static void sync_pinwheel(void) {
+  if (s_app_focused && s_main_visible && s_current_state == UI_STATE_THINKING) {
+    if (!s_pinwheel_timer)
+      s_pinwheel_timer = app_timer_register(100, pinwheel_timer_callback, NULL);
+  } else if (s_pinwheel_timer) {
+    app_timer_cancel(s_pinwheel_timer);
+    s_pinwheel_timer = NULL;
   }
+}
+
+static void pinwheel_timer_callback(void *data) {
+  s_pinwheel_timer = NULL;
+  s_pinwheel_angle = (s_pinwheel_angle + 30) % 360;
+  layer_mark_dirty(s_pinwheel_layer);
+  sync_pinwheel();
+}
+
+static void main_appear(Window *window) {
+  s_main_visible = true;
+  sync_pinwheel();
+}
+
+static void main_disappear(Window *window) {
+  s_main_visible = false;
+  sync_pinwheel();
+}
+
+static void focus_changed(bool focused) {
+  s_app_focused = focused;
+  sync_pinwheel();
+  controls_set_focus(focused);
 }
 
 static void pinwheel_update_proc(Layer *layer, GContext *ctx) {
@@ -366,7 +397,8 @@ static void window_click_config_provider(void *context) {
 // =========================================================================
 
 static void set_ui_state(UIState state) {
-  s_current_state = state;                      
+  s_current_state = state;
+  sync_pinwheel();
   
   window_set_click_config_provider(s_main_window, window_click_config_provider);
 
@@ -392,19 +424,12 @@ static void set_ui_state(UIState state) {
       text_layer_set_text(s_prompt_layer, "Thinking...");
       if (s_thinking_transcript_layer)
         layer_set_hidden(text_layer_get_layer(s_thinking_transcript_layer), false); 
-      if (!s_pinwheel_timer) {                   
-        s_pinwheel_timer = app_timer_register(100, pinwheel_timer_callback, NULL); 
-      }
       break;
     case UI_STATE_RESULTS:                      
       layer_set_hidden(s_idle_layer, true);
       if (s_thinking_transcript_layer)
         layer_set_hidden(text_layer_get_layer(s_thinking_transcript_layer), true);
       layer_set_hidden(scroll_layer_get_layer(s_scroll_layer), false); 
-      if (s_pinwheel_timer) {                   
-        app_timer_cancel(s_pinwheel_timer);     
-        s_pinwheel_timer = NULL;                
-      }
       break;
   }
 }
@@ -783,6 +808,7 @@ static void main_window_load(Window *window) {
 }
 
 static void main_window_unload(Window *window) {
+  main_disappear(window);
   conversation_disable();
   #ifdef PBL_SPEAKER
     ha_audio_stop();                               
@@ -840,15 +866,18 @@ static void init() {
 
   s_main_window = window_create();              
   window_set_window_handlers(s_main_window, (WindowHandlers) {
-    .load = main_window_load, .unload = main_window_unload 
+    .load = main_window_load, .unload = main_window_unload,
+    .appear = main_appear, .disappear = main_disappear
   });
   
   window_set_click_config_provider(s_main_window, window_click_config_provider);
+  app_focus_service_subscribe(focus_changed);
   window_stack_push(s_main_window, true);
   controls_home_open();
 }
 
 static void deinit() {
+  app_focus_service_unsubscribe();
   tick_timer_service_unsubscribe();
   if(s_dictation_send_timer)app_timer_cancel(s_dictation_send_timer);
   window_destroy(s_main_window);

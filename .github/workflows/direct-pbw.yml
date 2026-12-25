@@ -2,7 +2,7 @@ name: Build and publish direct PBW
 on:
   workflow_dispatch:
   push:
-    branches: [continuous-native-conversation, fix/always-refresh-visible-status, 'release/control-center-v2.0.0']
+    branches: [feature/visible-animations, continuous-native-conversation, fix/always-refresh-visible-status, 'release/control-center-v2.0.0']
     paths:
       - 'package.json'
       - 'src/**'
@@ -52,6 +52,17 @@ jobs:
           node tests/inline-rooms.test.cjs
           node tests/watch-settings.test.cjs
           node tests/device-details.test.cjs
+          node tests/visible-animations.test.cjs
+      - name: Configure preview identity for this build
+        if: github.ref_name == 'feature/visible-animations'
+        run: |
+          node <<'JS'
+          const fs = require('node:fs');
+          const pkg = require('./package.json');
+          pkg.pebble.uuid = '4891b943-0458-47da-a124-ca74147622d5';
+          pkg.pebble.displayName = 'HA Control Center Test';
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
+          JS
       - name: Install firmware-compatible Pebble SDK
         run: |
           uv tool install pebble-tool
@@ -77,11 +88,27 @@ jobs:
           path: direct-download/home-assistant-control-center.pbw
           if-no-files-found: error
       - name: Publish directly installable PBW to GitHub Releases
-        if: github.ref == 'refs/heads/continuous-native-conversation' || github.ref == 'refs/heads/release/control-center-v2.0.0' || github.ref == 'refs/heads/fix/always-refresh-visible-status'
+        if: github.ref_name == 'feature/visible-animations' || github.ref == 'refs/heads/continuous-native-conversation' || github.ref == 'refs/heads/release/control-center-v2.0.0' || github.ref == 'refs/heads/fix/always-refresh-visible-status'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          if [[ "$GITHUB_REF_NAME" == "feature/visible-animations" ]]; then
+            python3 - <<'PY'
+          import json, zipfile
+          with zipfile.ZipFile('direct-download/home-assistant-control-center.pbw') as archive:
+              info = json.loads(archive.read('appinfo.json'))
+              assert info['uuid'] == '4891b943-0458-47da-a124-ca74147622d5'
+              assert info['shortName'] == 'HA Control Center Test'
+              assert info['versionLabel'] == json.load(open('package.json'))['version']
+              assert archive.testzip() is None
+          PY
+            TAG="preview-visible-animations-$GITHUB_SHA"
+            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Control Center battery preview" --notes "Test build from $GITHUB_SHA. Uses the shared watch app preview slot." \
+              direct-download/home-assistant-control-center.pbw
+            exit 0
+          fi
           TAG=dev-continuous-native-conversation
           if [[ "$GITHUB_REF_NAME" == "fix/always-refresh-visible-status" ]]; then TAG=dev-always-refresh-visible-status; fi
           if [[ "$GITHUB_REF_NAME" == "release/control-center-v2.0.0" ]]; then TAG=dev-control-center-v2-test; fi

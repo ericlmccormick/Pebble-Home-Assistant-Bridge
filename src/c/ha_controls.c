@@ -63,6 +63,8 @@ static int s_detail_index=-1,s_detail_level=-1;
 static bool s_detail_level_pending=false;
 static AppTimer *s_fan_timer=NULL;
 static uint8_t s_fan_frame=0;
+static bool s_controls_focused=true;
+static void fan_schedule(void);
 static bool s_detail_adjustable=false,s_detail_busy=false,s_detail_loading=false;
 static bool s_detail_secure=false,s_detail_armed=false;
 static char s_detail_note[42]="";
@@ -359,6 +361,9 @@ static void draw_cell(GContext *ctx,const Layer *cell,MenuIndex *idx,void *data)
   int catalog_index=catalog_index_for(idx);
   if(catalog_index<0)return;
   ControlRow *r=&s_rows[catalog_index];
+  // MenuLayer calls draw_cell for rows in the viewport. Only a painted
+  // running fan needs another frame, including after scrolling or paging.
+  if(r->kind==3 && strcmp(r->state,"on")==0)fan_schedule();
   int x=PBL_IF_ROUND_ELSE(22,8);
   paint_badge(ctx,GPoint(x+13,b.size.h/2),r->kind,r->state);
   // Name high, state below: reserve separate lines at both font sizes.
@@ -508,26 +513,25 @@ static int16_t cell_height(MenuLayer *m,MenuIndex *idx,void *data){
   return bottom>height?bottom:height;
 }
 
-static bool list_has_running_fan(void){
-  if(!s_list||!s_menu)return false;
-  for(int i=0;i<s_count;i++)
-    if(s_rows[i].kind==3&&strcmp(s_rows[i].state,"on")==0)return true;
-  return false;
-}
 static void fan_tick(void *context){
   s_fan_timer=NULL;
-  if(!s_list||window_stack_get_top_window()!=s_list)return;
-  if(!list_has_running_fan())return;
+  if(!s_controls_focused||!s_menu||window_stack_get_top_window()!=s_list)return;
   s_fan_frame=(s_fan_frame+1)%6;
-  if(s_menu)menu_layer_reload_data(s_menu);
-  s_fan_timer=app_timer_register(350,fan_tick,NULL);
+  // The icon changed, but the menu geometry and selection are still valid.
+  layer_mark_dirty(menu_layer_get_layer(s_menu));
 }
 static void fan_schedule(void){
-  if(!s_fan_timer&&s_list&&window_stack_get_top_window()==s_list&&
-     list_has_running_fan())s_fan_timer=app_timer_register(350,fan_tick,NULL);
+  if(!s_fan_timer&&s_controls_focused&&s_list&&window_stack_get_top_window()==s_list)
+    s_fan_timer=app_timer_register(350,fan_tick,NULL);
 }
 static void fan_stop(void){
   if(s_fan_timer){app_timer_cancel(s_fan_timer);s_fan_timer=NULL;}
+}
+void controls_set_focus(bool focused){
+  s_controls_focused=focused;
+  if(!focused)fan_stop();
+  else if(s_menu&&window_stack_get_top_window()==s_list)
+    layer_mark_dirty(menu_layer_get_layer(s_menu));
 }
 static void detail_draw(Layer *layer,GContext *ctx){
   if(s_detail_index<0||s_detail_index>=s_count)return;
@@ -739,7 +743,7 @@ static void select_row(MenuLayer *m,MenuIndex *idx,void *data){
   if(s_hint)text_layer_set_text(s_hint,s_hint_text);
 }
 
-static void list_appear(Window *w){fan_schedule();}
+static void list_appear(Window *w){layer_mark_dirty(menu_layer_get_layer(s_menu));}
 static void list_disappear(Window *w){fan_stop();}
 static void list_load(Window *w){
   GRect b=layer_get_bounds(window_get_root_layer(w));
@@ -1135,12 +1139,13 @@ void controls_receive(DictionaryIterator *iter,const char *command){
     int index=i->value->int32;
     if(index<0||index>=s_count)return;
     Tuple *sub=dict_find(iter,MESSAGE_KEY_CTRL_SUBTITLE);
+    const char *subtitle=sub?sub->value->cstring:st->value->cstring;
+    if(strcmp(s_rows[index].state,st->value->cstring)==0&&
+       strcmp(s_rows[index].subtitle,subtitle)==0)return;
     snprintf(s_rows[index].state,sizeof(s_rows[index].state),"%s",st->value->cstring);
-    snprintf(s_rows[index].subtitle,sizeof(s_rows[index].subtitle),"%s",
-      sub?sub->value->cstring:st->value->cstring);
+    snprintf(s_rows[index].subtitle,sizeof(s_rows[index].subtitle),"%s",subtitle);
     // No persistence: a live state may already be stale at the next launch.
     if(s_menu)menu_layer_reload_data(s_menu);
-    fan_schedule();
     return;
   }
   if(strcmp(command,"CTRL_DONE")==0){
